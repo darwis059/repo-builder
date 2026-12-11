@@ -254,3 +254,59 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m "Save Windows build reference for $REPOSITORY_KEY"
           git push origin "HEAD:refs/heads/$DEFAULT_BRANCH"
+
+  notify:
+    name: Notify on Telegram
+    needs: [build, refresh-auth, save-reference]
+    if: always() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Send build result
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_TO: ${{ secrets.TELEGRAM_TO }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          TARGET_REF: ${{ inputs.ref }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          AUTH_RESULT: ${{ needs.refresh-auth.result }}
+          REFERENCE_RESULT: ${{ needs.save-reference.result }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          env = os.environ
+          token = env["TELEGRAM_TOKEN"].strip()
+          recipient = env["TELEGRAM_TO"].strip()
+          if not token or not recipient:
+              raise SystemExit("Set both TELEGRAM_TOKEN and TELEGRAM_TO repository secrets.")
+
+          target = env["TARGET_REPOSITORY"]
+          if env["TARGET_REF"]:
+              target += f" @ {env['TARGET_REF']}"
+          lines = [f"Windows build {env['BUILD_RESULT']} for {target}"]
+          for key, label in (("AUTH_RESULT", "Auth write-back"), ("REFERENCE_RESULT", "Save reference")):
+              if env[key] in ("failure", "cancelled"):
+                  lines.append(f"{label} {env[key]}")
+          lines.append(f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}")
+
+          data = json.dumps({
+              "chat_id": recipient,
+              "text": "\n".join(lines),
+              "link_preview_options": {"is_disabled": True},
+          }).encode()
+          request = Request(f"https://api.telegram.org/bot{token}/sendMessage",
+                            data=data, headers={"Content-Type": "application/json"})
+          try:
+              with urlopen(request, timeout=15) as response:
+                  if not json.load(response).get("ok"):
+                      raise SystemExit("Telegram did not confirm delivery.")
+          except HTTPError as error:
+              raise SystemExit(f"Telegram rejected the notification (HTTP {error.code}).") from None
+          except (URLError, OSError, ValueError):
+              raise SystemExit("Unable to confirm Telegram notification delivery.") from None
+          PY
