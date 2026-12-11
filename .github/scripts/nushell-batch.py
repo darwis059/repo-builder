@@ -141,10 +141,10 @@ def prepare(root):
 
 
 def verify_crate_versions(root, source, work):
-    relative_path = (work / "cargo-manifest.txt").read_text(encoding="utf-8-sig").strip()
+    relative_path = Path((work / "cargo-manifest.txt").read_text(encoding="utf-8-sig").strip())
     manifest = (source / relative_path).resolve()
-    if not manifest.is_relative_to(source) or manifest.name != "Cargo.toml":
-        raise ValueError("cargo-manifest.txt must identify a Cargo.toml inside the checkout.")
+    if relative_path.anchor or not manifest.is_relative_to(source) or manifest.name != "Cargo.toml":
+        raise ValueError("cargo-manifest.txt must use a path relative to the checkout for a Cargo.toml.")
     metadata = json.loads(run(
         "cargo", "metadata", "--format-version", "1", "--no-deps", "--locked", "--manifest-path", manifest,
         cwd=manifest.parent, stdout=subprocess.PIPE, encoding="utf-8",
@@ -152,7 +152,7 @@ def verify_crate_versions(root, source, work):
     lock = Path(metadata["workspace_root"]).resolve() / "Cargo.lock"
     if not lock.is_relative_to(source):
         raise ValueError("The Cargo workspace must be inside the checkout.")
-    run("git", "-C", source, "ls-files", "--error-unmatch", "--", lock.relative_to(source),
+    run("git", "-C", source, "ls-files", "--error-unmatch", "--", lock.relative_to(source).as_posix(),
         stdout=subprocess.DEVNULL)
 
     version = os.environ["NU_VERSION"]
