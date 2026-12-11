@@ -97,9 +97,9 @@ jobs:
             Read batch.json and build-instructions.txt in the current directory.
             Build every listed Rust Nushell plugin for Windows x64. Skip entries
             with a preparation error. Use the repository's documented build and
-            the exact Nushell release in NU_VERSION. Pin every dependency listed
-            in nushell-crates.json to "=NU_VERSION" in the applicable Cargo.toml
-            files, substituting the actual version (for example "=0.117.0").
+            the exact Nushell release in NU_VERSION. For each declared dependency
+            whose package name appears in nushell-crates.json, set an exact
+            version in Cargo.toml (for example "=0.117.0").
             Include workspace, renamed, target-specific, and development
             dependencies. Update and stage Cargo.lock so the Nushell release
             crates it resolves all match NU_VERSION. Even a matching bare
