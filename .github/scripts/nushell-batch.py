@@ -148,9 +148,10 @@ def verify_plugin(root, plugin):
         raise ValueError("The build did not package any nu_plugin_*.exe files.")
     for index, plugin_exe in enumerate(executables):
         registry = work / f"registry-{index}.msgpackz"
-        run(os.environ["NUSHELL_EXE"], "--no-config-file", "--plugin-config", registry,
-            "-c", "plugin add $env.BATCH_PLUGIN_EXE", cwd=plugin_exe.parent,
-            env=env | {"BATCH_PLUGIN_EXE": str(plugin_exe)})
+        run(os.environ["NUSHELL_EXE"], "--no-config-file", "-c",
+            "plugin add --plugin-config $env.BATCH_PLUGIN_REGISTRY $env.BATCH_PLUGIN_EXE",
+            cwd=plugin_exe.parent,
+            env=env | {"BATCH_PLUGIN_EXE": str(plugin_exe), "BATCH_PLUGIN_REGISTRY": str(registry)})
 
     shutil.copytree(candidate, root / "artifacts" / key)
     reference = root / "reference" / key
