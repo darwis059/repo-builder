@@ -16,3 +16,5 @@ Wait for a run to finish before dispatching the next one. GitHub snapshots repos
 Codex builds, diagnoses errors, and stages the fixes. The workflow then applies the staged changes to a fresh checkout of the same commit and runs the build script again. Download the verified deliverables from the `windows-build` artifact. The `build-reference` artifact contains the patch, script, notes, and source commit. Successful runs also commit those files under `patches/<owner>/<repo>/` when `save_reference` is enabled. Git history preserves earlier references.
 
 The workflow restores the `CODEX_AUTH_JSON` repository secret into `CODEX_HOME/auth.json`. If Codex refreshes the file, a separate job runs `gh secret set` to update the secret. That job uses the `CODEX_AUTH_WRITE_TOKEN` repository secret, a fine-grained GitHub token with **Secrets: Read and write** access to this repository.
+
+The workflow checks out a pinned revision of `openai/codex-action` and disables its proxy status check on the runner. The pinned action otherwise waits for an API proxy even with file-based authentication.

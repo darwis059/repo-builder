@@ -67,6 +67,25 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Check out OpenAI Codex Action
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: openai/codex-action
+          ref: 7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1
+          path: codex-action
+          persist-credentials: false
+
+      - name: Configure Codex Action for auth.json
+        run: |
+          # The pinned action reads proxy info for every prompt, even without API-key or OIDC auth.
+          $definition = 'codex-action/action.yml'
+          $action = Get-Content -Raw -LiteralPath $definition
+          $condition = [regex]'(?m)(^      id: read_server_info\r?\n      if: )[^\r\n]+'
+          if ($condition.Matches($action).Count -ne 1) {
+            throw 'The pinned Codex Action changed its proxy step. Review the auth.json workaround.'
+          }
+          $condition.Replace($action, '$1false', 1) | Set-Content -LiteralPath $definition -Encoding utf8 -NoNewline
+
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '24'
@@ -128,7 +147,7 @@ jobs:
         run: node builder/.github/scripts/codex-auth.cjs restore
 
       - name: Build and repair with Codex
-        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1
+        uses: ./codex-action
         timeout-minutes: 45
         with:
           codex-version: '0.177.1'
