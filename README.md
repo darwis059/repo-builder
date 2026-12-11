@@ -1,6 +1,6 @@
 # Windows repository builder
 
-Open **Actions → Build a Windows repository → Run workflow** on the default branch. Use a trusted public GitHub repository. The Windows Codex action runs with full access to its runner, including the restored Codex session.
+Only the repository owner can run or rerun the workflow. Open **Actions → Build a Windows repository → Run workflow** on the default branch. Use a trusted public GitHub repository. The Windows Codex action runs with full access to its runner, including the restored Codex session.
 
 | Input | Use |
 | --- | --- |
