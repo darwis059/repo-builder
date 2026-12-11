@@ -82,9 +82,9 @@ def prepare(root):
     with urllib.request.urlopen(manifest_url, timeout=30) as response:
         upstream = tomllib.loads(response.read().decode())
     crates = sorted(
-        name for name, dependency in upstream["workspace"]["dependencies"].items()
-        if isinstance(dependency, dict) and dependency.get("path", "").startswith("crates/")
-        and dependency.get("version") == version
+        member.name for member in map(Path, upstream["workspace"]["members"])
+        if member.parent == Path("crates")
+        and (member.name.startswith(("nu-", "nu_plugin_")) or member.name == "nuon")
     )
     if "nu-plugin" not in crates or "nu-protocol" not in crates:
         raise ValueError(f"Could not identify the official Nushell {version} plugin crates.")
