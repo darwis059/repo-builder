@@ -76,15 +76,7 @@ jobs:
           persist-credentials: false
 
       - name: Configure Codex Action for auth.json
-        run: |
-          # The pinned action reads proxy info for every prompt, even without API-key or OIDC auth.
-          $definition = 'codex-action/action.yml'
-          $action = Get-Content -Raw -LiteralPath $definition
-          $condition = [regex]'(?m)(^      id: read_server_info\r?\n      if: )[^\r\n]+'
-          if ($condition.Matches($action).Count -ne 1) {
-            throw 'The pinned Codex Action changed its proxy step. Review the auth.json workaround.'
-          }
-          $condition.Replace($action, '$1false', 1) | Set-Content -LiteralPath $definition -Encoding utf8 -NoNewline
+        run: ./builder/.github/scripts/configure-codex-action.ps1 codex-action/action.yml
 
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
@@ -120,8 +112,8 @@ jobs:
               Copy-Item -LiteralPath "$reference/notes.md" -Destination work/previous-notes.md
             }
           }
-          Set-Content -LiteralPath work/build-instructions.txt -Value $env:BUILD_INSTRUCTIONS -Encoding utf8
-          Set-Content -LiteralPath work/custom-patch.txt -Value $env:CUSTOM_PATCH -Encoding utf8
+          Set-Content -LiteralPath work/build-instructions.txt -Value ([string]$env:BUILD_INSTRUCTIONS) -Encoding utf8
+          Set-Content -LiteralPath work/custom-patch.txt -Value ([string]$env:CUSTOM_PATCH) -Encoding utf8
           @'
           Build this checkout for Windows using its documented build process. Read the optional
           user instructions in ../work/build-instructions.txt and the requested source changes

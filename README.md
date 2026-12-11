@@ -17,4 +17,4 @@ Codex builds, diagnoses errors, and stages the fixes. The workflow then applies 
 
 The workflow restores the `CODEX_AUTH_JSON` repository secret into `CODEX_HOME/auth.json`. If Codex refreshes the file, a separate job runs `gh secret set` to update the secret. That job uses the `CODEX_AUTH_WRITE_TOKEN` repository secret, a fine-grained GitHub token with **Secrets: Read and write** access to this repository.
 
-The workflow checks out a pinned revision of `openai/codex-action` and disables its proxy status check on the runner. The pinned action otherwise waits for an API proxy even with file-based authentication.
+The workflow checks out a pinned revision of `openai/codex-action` and disables its proxy status check on the runner. It also adds the native Windows Codex executable to PATH because the action launches Codex directly. The pinned action otherwise waits for an API proxy even with file-based authentication.
