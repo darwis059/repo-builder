@@ -20,3 +20,17 @@ The workflow restores the `CODEX_AUTH_JSON` repository secret into `CODEX_HOME/a
 The workflow checks out a pinned revision of `openai/codex-action` and disables its proxy status check on the runner. It also adds the native Windows Codex executable to PATH because the action launches Codex directly. The pinned action otherwise waits for an API proxy even with file-based authentication.
 
 The workflow sends the build result and run link to Telegram after the build, authentication write-back, and reference jobs finish. Set `TELEGRAM_TOKEN` to your bot token and `TELEGRAM_TO` to the destination chat ID.
+
+## Build multiple Nushell plugins
+
+Run **Build Nushell plugins on Windows** or dispatch it from the CLI:
+
+```nu
+gh workflow run nushell-plugins.yml -R darwis059/repo-builder --ref main -f 'repositories=fdncred/nu_plugin_regex,fdncred/nu_plugin_emoji' -f nushell_version=0.117.0
+```
+
+The owner-only workflow accepts a comma-separated list of trusted public Rust plugin repositories. Use `owner/repo@ref` for a specific branch, tag, or commit. Each repository may appear once. `nushell_version` selects the exact official Windows x64 Nushell release used to verify every packaged plugin.
+
+Codex builds and repairs the plugins on one Windows runner with a shared Cargo target directory. Set `build_instructions` for extra build requirements or per-repository changes. The workflow rebuilds each plugin from its recorded source commit and staged changes, then checks that the selected Nushell can load the packaged executable.
+
+The `nushell-plugins-windows-x64` artifact groups executables and sidecar files by repository. The `nushell-plugin-references` artifact contains the corresponding patches, scripts, and notes. Successful references are saved under `patches/nushell/<version>/<owner>/<repo>/` unless `save_reference=false`. The workflow uses these references in later batches, with existing single-repository references as a fallback. Use `reuse_saved=false` to start from upstream. A failed plugin marks the batch as failed while preserving the verified plugins and their references. Telegram reports the batch result.

@@ -1,0 +1,222 @@
+name: Build Nushell plugins on Windows
+run-name: Nushell ${{ inputs.nushell_version }} plugins
+
+on:
+  workflow_dispatch:
+    inputs:
+      repositories:
+        description: Trusted public GitHub plugin repositories, comma-separated (owner/repo or owner/repo@ref)
+        required: true
+        type: string
+      nushell_version:
+        description: Exact Nushell release used to build and verify every plugin
+        required: true
+        type: string
+      build_instructions:
+        description: Optional build or patch instructions for Codex
+        type: string
+      reuse_saved:
+        description: Reuse saved plugin patches and build scripts
+        default: true
+        type: boolean
+      save_reference:
+        description: Save verified patches and build scripts for future batches
+        default: true
+        type: boolean
+
+# Share the single-repository workflow's group because both rotate the same session.
+concurrency:
+  group: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && 'repo-builder-codex' || format('skipped-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: >-
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: windows-latest
+    timeout-minutes: 180
+    outputs:
+      auth: ${{ steps.seal.outputs.auth }}
+      verified: ${{ steps.verify.outputs.verified }}
+      summary: ${{ steps.verify.outputs.summary }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: builder
+          persist-credentials: false
+
+      - name: Prepare Nushell and check out plugin sources
+        id: prepare
+        env:
+          PLUGIN_REPOSITORIES: ${{ inputs.repositories }}
+          NUSHELL_VERSION: ${{ inputs.nushell_version }}
+          REUSE_SAVED: ${{ inputs.reuse_saved }}
+          BUILD_INSTRUCTIONS: ${{ inputs.build_instructions }}
+        run: python builder/.github/scripts/nushell-batch.py prepare batch
+
+      - name: Check out OpenAI Codex Action
+        if: steps.prepare.outputs.ready == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: openai/codex-action
+          ref: 7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1
+          path: codex-action
+          persist-credentials: false
+
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        if: steps.prepare.outputs.ready == 'true'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Configure Codex Action for auth.json
+        if: steps.prepare.outputs.ready == 'true'
+        run: ./builder/.github/scripts/configure-codex-action.ps1 codex-action/action.yml
+
+      - name: Restore Codex authentication
+        id: restore
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: node builder/.github/scripts/codex-auth.cjs restore
+
+      - name: Build and repair plugins with Codex
+        if: steps.prepare.outputs.ready == 'true'
+        uses: ./codex-action
+        timeout-minutes: 110
+        with:
+          codex-version: '0.177.1'
+          codex-home: ${{ runner.temp }}/repo-builder-codex
+          working-directory: ${{ github.workspace }}/batch
+          prompt: |
+            Read batch.json and build-instructions.txt in the current directory.
+            Build every listed Rust Nushell plugin for Windows x64. Skip entries
+            with a preparation error. Use the repository's documented build and
+            the exact Nushell release in NU_VERSION. If necessary, update the
+            compatible Nushell Rust dependencies and lockfile to that release.
+
+            For each entry, create or update build.ps1 and notes.md in its work
+            directory. The script will run with the plugin checkout as its
+            current directory. It should install any extra dependencies it
+            needs, build a release, run applicable checks, and copy bare
+            nu_plugin_*.exe files and any required sidecar files to BUILD_OUTPUT.
+            Test the script now for each plugin with BUILD_OUTPUT pointing to a
+            separate trial directory. Load the built plugin with NUSHELL_EXE
+            using a temporary plugin-config file. Fix failures and retry.
+
+            Share CARGO_TARGET_DIR across builds. Use the same Rust toolchain,
+            target, and release profile when the projects allow it. Stage all
+            intended source and lockfile changes in the corresponding Git index.
+            Keep generated build files out of Git. Record the build commands,
+            checks, and fixes in each plugin's notes.md. Continue with the other
+            plugins if an individual plugin cannot be built.
+          safety-strategy: unsafe
+          sandbox: danger-full-access
+
+      - name: Seal refreshed authentication
+        id: seal
+        if: always() && steps.restore.outcome == 'success'
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: node builder/.github/scripts/codex-auth.cjs seal
+
+      - name: Rebuild and load each plugin with the requested Nushell
+        id: verify
+        if: '!cancelled() && steps.prepare.outcome == ''success'''
+        run: python builder/.github/scripts/nushell-batch.py verify batch
+
+      - name: Upload verified Windows plugins
+        if: '!cancelled() && steps.verify.outputs.verified == ''true'''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nushell-plugins-windows-x64
+          path: batch/artifacts/
+          if-no-files-found: error
+
+      - name: Upload verified plugin patches and notes
+        if: '!cancelled() && steps.verify.outputs.verified == ''true'''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nushell-plugin-references
+          path: batch/reference/
+          if-no-files-found: error
+
+      - name: Report incomplete batch
+        if: '!cancelled() && steps.verify.outputs.failed == ''true'''
+        env:
+          BATCH_SUMMARY: ${{ steps.verify.outputs.summary }}
+        run: throw $env:BATCH_SUMMARY
+
+  refresh-auth:
+    needs: build
+    if: >-
+      always() &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      needs.build.outputs.auth != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Write back refreshed authentication
+        env:
+          AUTH_ENVELOPE: ${{ needs.build.outputs.auth }}
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}
+        run: node .github/scripts/codex-auth.cjs save
+
+  save-reference:
+    needs: build
+    if: >-
+      !cancelled() &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      inputs.save_reference &&
+      needs.build.outputs.verified == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: nushell-plugin-references
+          path: ${{ runner.temp }}/nushell-plugin-references
+      - name: Save verified plugin references
+        env:
+          NUSHELL_VERSION: ${{ inputs.nushell_version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python3 .github/scripts/nushell-batch.py publish "$RUNNER_TEMP/nushell-plugin-references"
+
+  notify:
+    name: Notify on Telegram
+    needs: [build, refresh-auth, save-reference]
+    if: >-
+      always() &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Send batch result
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_TO: ${{ secrets.TELEGRAM_TO }}
+          BUILD_SUBJECT: Nushell ${{ inputs.nushell_version }} Windows plugin batch
+          BUILD_DETAILS: ${{ needs.build.outputs.summary }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          AUTH_RESULT: ${{ needs.refresh-auth.result }}
+          REFERENCE_RESULT: ${{ needs.save-reference.result }}
+        run: python3 .github/scripts/notify-telegram.py
