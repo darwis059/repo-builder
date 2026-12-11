@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -77,6 +78,17 @@ def prepare(root):
     repositories = targets(os.environ["PLUGIN_REPOSITORIES"])
     root.mkdir()
     exe = setup_nushell(root, version)
+    manifest_url = f"https://raw.githubusercontent.com/nushell/nushell/{version}/Cargo.toml"
+    with urllib.request.urlopen(manifest_url, timeout=30) as response:
+        upstream = tomllib.loads(response.read().decode())
+    crates = sorted(
+        name for name, dependency in upstream["workspace"]["dependencies"].items()
+        if isinstance(dependency, dict) and dependency.get("path", "").startswith("crates/")
+        and dependency.get("version") == version
+    )
+    if "nu-plugin" not in crates or "nu-protocol" not in crates:
+        raise ValueError(f"Could not identify the official Nushell {version} plugin crates.")
+    (root / "nushell-crates.json").write_text(json.dumps(crates, indent=2), encoding="utf-8")
     cargo_target = root / "cargo-target"
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as stream:
         stream.write(f"NUSHELL_EXE={exe}\nNU_VERSION={version}\nCARGO_TARGET_DIR={cargo_target}\n")
@@ -88,6 +100,7 @@ def prepare(root):
         source = root / "source" / repository
         work = root / "work" / repository
         work.mkdir(parents=True)
+        manifest_path = "Cargo.toml"
         source.parent.mkdir(parents=True, exist_ok=True)
         plugin = {"repository": repository, "ref": ref, "source": str(source), "work": str(work)}
         plugins.append(plugin)
@@ -113,6 +126,11 @@ def prepare(root):
                 for name in ("build.ps1", "notes.md"):
                     if (saved / name).is_file():
                         shutil.copyfile(saved / name, work / name)
+                if (saved / "source.json").is_file():
+                    manifest_path = json.loads((saved / "source.json").read_text(encoding="utf-8")).get(
+                        "cargo_manifest", manifest_path
+                    )
+            (work / "cargo-manifest.txt").write_text(manifest_path, encoding="utf-8")
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"{repository}: preparation failed ({error}).", flush=True)
             plugin["error"] = "checkout or saved patch failed"
@@ -120,6 +138,48 @@ def prepare(root):
     (root / "batch.json").write_text(json.dumps(plugins, indent=2), encoding="utf-8")
     (root / "build-instructions.txt").write_text(os.environ["BUILD_INSTRUCTIONS"], encoding="utf-8")
     output("ready", str(any("error" not in plugin for plugin in plugins)).lower())
+
+
+def verify_crate_versions(root, source, work):
+    relative_path = (work / "cargo-manifest.txt").read_text(encoding="utf-8-sig").strip()
+    manifest = (source / relative_path).resolve()
+    if not manifest.is_relative_to(source) or manifest.name != "Cargo.toml":
+        raise ValueError("cargo-manifest.txt must identify a Cargo.toml inside the checkout.")
+    metadata = json.loads(run(
+        "cargo", "metadata", "--format-version", "1", "--no-deps", "--locked", "--manifest-path", manifest,
+        cwd=manifest.parent, stdout=subprocess.PIPE, encoding="utf-8",
+    ).stdout)
+    lock = Path(metadata["workspace_root"]).resolve() / "Cargo.lock"
+    if not lock.is_relative_to(source):
+        raise ValueError("The Cargo workspace must be inside the checkout.")
+    run("git", "-C", source, "ls-files", "--error-unmatch", "--", lock.relative_to(source),
+        stdout=subprocess.DEVNULL)
+
+    version = os.environ["NU_VERSION"]
+    crates = set(json.loads((root / "nushell-crates.json").read_text(encoding="utf-8")))
+    dependencies = [
+        (package["name"], dependency["name"], dependency["req"])
+        for package in metadata["packages"]
+        for dependency in package["dependencies"]
+        if dependency["name"] in crates
+    ]
+    with lock.open("rb") as stream:
+        locked = [package for package in tomllib.load(stream)["package"] if package["name"] in crates]
+    if not dependencies or not locked:
+        raise ValueError("The workspace must declare and lock Nushell release crates.")
+    mismatches = [
+        f"{package} declares {name} {requirement}. Expected ={version}."
+        for package, name, requirement in sorted(set(dependencies))
+        if requirement != f"={version}"
+    ]
+    mismatches.extend(
+        f"Cargo.lock resolved {package['name']} {package['version']}. Expected {version}."
+        for package in locked if package["version"] != version
+    )
+    if mismatches:
+        raise ValueError("\n".join(mismatches))
+    print(f"Verified exact Nushell {version} crate pins and lockfile versions.", flush=True)
+    return manifest.relative_to(source).as_posix()
 
 
 def verify_plugin(root, plugin):
@@ -137,12 +197,14 @@ def verify_plugin(root, plugin):
     run("git", "-C", source, "worktree", "add", "--detach", clean, commit)
     if patch.stat().st_size:
         run("git", "-C", clean, "apply", "--index", "--", patch)
+    cargo_manifest = verify_crate_versions(root, clean.resolve(), work)
     candidate = root / "candidates" / key
     candidate.mkdir(parents=True)
     env = os.environ | {"BUILD_OUTPUT": str(candidate), "BATCH_RECIPE": str(recipe)}
     run("pwsh", "-NoProfile", "-NonInteractive", "-Command",
         "$ErrorActionPreference='Stop'; $PSNativeCommandUseErrorActionPreference=$true; & $env:BATCH_RECIPE",
         cwd=clean, env=env)
+    run("git", "-C", clean, "diff", "--exit-code", "--", ":(glob)**/Cargo.toml", ":(glob)**/Cargo.lock")
     executables = sorted(candidate.rglob("nu_plugin_*.exe"))
     if not executables:
         raise ValueError("The build did not package any nu_plugin_*.exe files.")
@@ -158,7 +220,7 @@ def verify_plugin(root, plugin):
     reference.mkdir(parents=True)
     for name in REFERENCE_FILES[:-1]:
         shutil.copyfile(work / name, reference / name)
-    record = {"repository": key, "commit": commit, "ref": plugin["ref"],
+    record = {"repository": key, "commit": commit, "ref": plugin["ref"], "cargo_manifest": cargo_manifest,
               "nushell": os.environ["NU_VERSION"], "run": os.environ["GITHUB_SERVER_URL"] + "/"
               + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"]}
     (reference / "source.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

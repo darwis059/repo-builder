@@ -97,13 +97,20 @@ jobs:
             Read batch.json and build-instructions.txt in the current directory.
             Build every listed Rust Nushell plugin for Windows x64. Skip entries
             with a preparation error. Use the repository's documented build and
-            the exact Nushell release in NU_VERSION. If necessary, update the
-            compatible Nushell Rust dependencies and lockfile to that release.
+            the exact Nushell release in NU_VERSION. Pin every dependency listed
+            in nushell-crates.json to "=NU_VERSION" in the applicable Cargo.toml
+            files, substituting the actual version (for example "=0.117.0").
+            Include workspace, renamed, target-specific, and development
+            dependencies. Update and stage Cargo.lock so the Nushell release
+            crates it resolves all match NU_VERSION. Even a matching bare
+            version must be changed to an exact pin. If the recipe builds a
+            nested Cargo workspace, put its relative Cargo.toml path in
+            cargo-manifest.txt in that entry's work directory.
 
             For each entry, create or update build.ps1 and notes.md in its work
             directory. The script will run with the plugin checkout as its
             current directory. It should install any extra dependencies it
-            needs, build a release, run applicable checks, and copy bare
+            needs, build a release with Cargo --locked, run applicable checks, and copy bare
             nu_plugin_*.exe files and any required sidecar files to BUILD_OUTPUT.
             Test the script now for each plugin with BUILD_OUTPUT pointing to a
             separate trial directory. Load the built plugin with NUSHELL_EXE
