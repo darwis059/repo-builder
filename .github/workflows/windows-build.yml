@@ -11,6 +11,13 @@ on:
       ref:
         description: Branch, tag, or commit SHA (defaults to the upstream default branch)
         type: string
+      runtime:
+        description: Let Codex choose the runtime, or prepare Rust before invoking it
+        type: choice
+        default: auto
+        options:
+          - auto
+          - rust
       build_instructions:
         description: Optional Windows build, test, or packaging instructions
         type: string
@@ -93,6 +100,7 @@ jobs:
           REUSE_SAVED: ${{ inputs.reuse_saved }}
           BUILD_INSTRUCTIONS: ${{ inputs.build_instructions }}
           CUSTOM_PATCH: ${{ inputs.custom_patch }}
+          BUILD_RUNTIME: ${{ inputs.runtime }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $sha = git -C source rev-parse HEAD
@@ -117,10 +125,14 @@ jobs:
           }
           Set-Content -LiteralPath work/build-instructions.txt -Value ([string]$env:BUILD_INSTRUCTIONS) -Encoding utf8
           Set-Content -LiteralPath work/custom-patch.txt -Value ([string]$env:CUSTOM_PATCH) -Encoding utf8
+          Set-Content -LiteralPath work/runtime.txt -Value $env:BUILD_RUNTIME -Encoding utf8
           @'
           Build this checkout for Windows using its documented build process. Read the optional
           user instructions in ../work/build-instructions.txt and the requested source changes
           in ../work/custom-patch.txt. If ../work/previous-notes.md exists, use it as a reference.
+          Read ../work/runtime.txt. For auto, infer the right runtime and toolchain from the
+          checkout. For rust, use the Rust toolchain prepared by the workflow. Follow any
+          project-specific target or toolchain requirements and install missing native dependencies.
 
           Create or update ../work/build.ps1 as a reusable PowerShell build and packaging script.
           It will run from a clean checkout of this exact commit with the staged patch applied.
@@ -134,6 +146,22 @@ jobs:
           of the index. Record the commands, any errors and fixes, and the verification that
           succeeded in ../work/notes.md. Do not put credentials in any output or commit.
           '@ | Set-Content -LiteralPath work/prompt.md -Encoding utf8
+
+      - name: Prepare Rust toolchain
+        if: inputs.runtime == 'rust'
+        working-directory: source
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Rustup selects the repository's toolchain here and installs it if needed.
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo dependencies
+        if: inputs.runtime == 'rust' || hashFiles('source/**/Cargo.toml') != ''
+        uses: ./builder/.github/actions/cache-cargo
+        with:
+          scope: ${{ steps.target.outputs.key }}
+          dependency-hash: ${{ hashFiles('source/**/Cargo.toml', 'source/**/Cargo.lock') }}
 
       - name: Restore Codex authentication
         id: restore

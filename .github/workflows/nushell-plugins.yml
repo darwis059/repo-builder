@@ -59,6 +59,15 @@ jobs:
           BUILD_INSTRUCTIONS: ${{ inputs.build_instructions }}
         run: python builder/.github/scripts/nushell-batch.py prepare batch
 
+      - name: Cache Cargo dependencies and shared build outputs
+        if: steps.prepare.outputs.ready == 'true'
+        uses: ./builder/.github/actions/cache-cargo
+        with:
+          scope: nushell-${{ inputs.nushell_version }}
+          dependency-hash: ${{ hashFiles('batch/source/**/Cargo.toml', 'batch/source/**/Cargo.lock') }}
+          target-directory: batch/cargo-target
+          target-hash: ${{ hashFiles('batch/batch.json', 'batch/source/**/Cargo.toml', 'batch/source/**/Cargo.lock', 'batch/source/**/rust-toolchain*', 'batch/source/**/.cargo/config*') }}
+
       - name: Check out OpenAI Codex Action
         if: steps.prepare.outputs.ready == 'true'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

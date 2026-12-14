@@ -1,0 +1,58 @@
+name: Cache Cargo
+description: Reuse Cargo downloads and optionally a shared build directory
+inputs:
+  scope:
+    description: Repository or batch namespace
+    required: true
+  dependency-hash:
+    description: Hash of the Cargo manifests and lockfiles
+    required: true
+  target-directory:
+    description: Shared Cargo target directory to cache, if any
+    required: false
+    default: ''
+  target-hash:
+    description: Hash of batch sources, manifests, and toolchain configuration
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Locate Cargo home
+      id: cargo
+      shell: pwsh
+      run: |
+        $cargoHome = $env:CARGO_HOME
+        if (-not $cargoHome) {
+          $cargoHome = Join-Path $env:USERPROFILE '.cargo'
+        }
+        "home=$cargoHome" >> $env:GITHUB_OUTPUT
+
+    - name: Cache Cargo downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: |
+          ${{ steps.cargo.outputs.home }}/registry/index
+          ${{ steps.cargo.outputs.home }}/registry/cache
+          ${{ steps.cargo.outputs.home }}/git/db
+        key: cargo-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ inputs.dependency-hash }}
+        restore-keys: |
+          cargo-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-
+
+    - name: Identify the runner's Rust compiler
+      if: inputs.target-directory != ''
+      id: compiler
+      shell: pwsh
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $version = rustc -vV | Out-String
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($version)))
+        "hash=$hash" >> $env:GITHUB_OUTPUT
+
+    - name: Cache shared Cargo build outputs
+      if: inputs.target-directory != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ inputs.target-directory }}
+        key: cargo-target-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ steps.compiler.outputs.hash }}-${{ inputs.target-hash }}
