@@ -146,6 +146,7 @@ jobs:
         timeout-minutes: 45
         with:
           codex-version: '0.177.1'
+          model: gpt-6.2-sol
           codex-home: ${{ runner.temp }}/repo-builder-codex
           prompt-file: work/prompt.md
           working-directory: ${{ github.workspace }}/source
