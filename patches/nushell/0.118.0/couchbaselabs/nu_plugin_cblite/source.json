@@ -1,0 +1,8 @@
+{
+  "repository": "couchbaselabs/nu_plugin_cblite",
+  "commit": "1bdd0f9124d4da5f2df28fba0b29a806750437dd",
+  "ref": "",
+  "cargo_manifest": "Cargo.toml",
+  "nushell": "0.118.0",
+  "run": "https://github.com/darwis059/repo-builder/actions/runs/50843381933"
+}
