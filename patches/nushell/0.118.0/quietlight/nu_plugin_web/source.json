@@ -1,0 +1,8 @@
+{
+  "repository": "quietlight/nu_plugin_web",
+  "commit": "98ac9b2fba263a60218196fb35074fc85f8ee816",
+  "ref": "",
+  "cargo_manifest": "Cargo.toml",
+  "nushell": "0.118.0",
+  "run": "https://github.com/darwis059/repo-builder/actions/runs/50933188200"
+}

@@ -1,0 +1,8 @@
+{
+  "repository": "averyfreeman/nu_plugin_ipscan",
+  "commit": "99051df183ddb172410d7c6ce3d4812271d866fd",
+  "ref": "",
+  "cargo_manifest": "Cargo.toml",
+  "nushell": "0.118.0",
+  "run": "https://github.com/darwis059/repo-builder/actions/runs/50933188200"
+}

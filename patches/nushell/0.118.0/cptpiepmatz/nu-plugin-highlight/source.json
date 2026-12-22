@@ -1,0 +1,8 @@
+{
+  "repository": "cptpiepmatz/nu-plugin-highlight",
+  "commit": "8e057b7756541285e03dd88ffb94956aa58049a4",
+  "ref": "",
+  "cargo_manifest": "Cargo.toml",
+  "nushell": "0.118.0",
+  "run": "https://github.com/darwis059/repo-builder/actions/runs/50933188200"
+}
