@@ -39,6 +39,8 @@ jobs:
       github.triggering_actor == github.repository_owner &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: windows-latest
+    env:
+      CODEX_BUILD_MODEL: gpt-6.2-sol
     timeout-minutes: 180
     outputs:
       auth: ${{ steps.seal.outputs.auth }}
@@ -96,11 +98,12 @@ jobs:
 
       - name: Build and repair plugins with Codex
         if: steps.prepare.outputs.ready == 'true'
+        id: codex
         uses: ./codex-action
         timeout-minutes: 110
         with:
           codex-version: '0.177.1'
-          model: gpt-6.2-sol
+          model: ${{ env.CODEX_BUILD_MODEL }}
           codex-home: ${{ runner.temp }}/repo-builder-codex
           working-directory: ${{ github.workspace }}/batch
           prompt: |
@@ -142,6 +145,14 @@ jobs:
         env:
           CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
         run: node builder/.github/scripts/codex-auth.cjs seal
+
+      - name: Add Codex usage to build summary
+        if: always() && steps.codex.outcome != 'skipped' && steps.codex.outcome != ''
+        continue-on-error: true
+        env:
+          CODEX_USAGE_HOME: ${{ runner.temp }}/repo-builder-codex
+          CODEX_STEP_OUTCOME: ${{ steps.codex.outcome }}
+        run: node builder/.github/scripts/codex-usage.cjs
 
       - name: Rebuild and load each plugin with the requested Nushell
         id: verify
